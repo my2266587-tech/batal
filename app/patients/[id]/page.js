@@ -92,6 +92,9 @@ export default function PatientCardPage() {
   // e.g. "פדיקור" for a barter payment.
   const [paymentMethod, setPaymentMethod] = useState("");
   const [paymentNote, setPaymentNote] = useState("");
+  // When the money actually came in — defaults to today, but she can set an
+  // earlier date when recording a payment received in the past.
+  const [paymentDate, setPaymentDate] = useState("");
   const [recordingPayment, setRecordingPayment] = useState(false);
 
   // Manual charge state — a one-off amount added to the patient's open
@@ -610,6 +613,7 @@ export default function PatientCardPage() {
   function openPaymentForm() {
     setChargeFormOpen(false);
     setExpenseOpen(false);
+    setPaymentDate(todayLocal());
     setPaymentFormOpen(true);
   }
 
@@ -625,6 +629,7 @@ export default function PatientCardPage() {
     setPaymentTargetId("");
     setPaymentMethod("");
     setPaymentNote("");
+    setPaymentDate("");
   }
 
   // The form already shows exactly what the amount will close (preview
@@ -633,6 +638,11 @@ export default function PatientCardPage() {
     const { allocations, totalApplied } = paymentAllocation;
     if (allocations.length === 0) {
       ui.toast("יש להזין סכום", "error");
+      return;
+    }
+    const paidAt = paymentDate || todayLocal();
+    if (paidAt > todayLocal()) {
+      ui.toast("תאריך התשלום לא יכול להיות בעתיד", "error");
       return;
     }
 
@@ -667,7 +677,7 @@ export default function PatientCardPage() {
     const paymentRow = {
       patient_id: id,
       amount: totalApplied,
-      paid_at: todayLocal(),
+      paid_at: paidAt,
       allocations: allocations.map((a) => ({
         task_id: a.task.id,
         task_definition: a.task.task_definition || null,
@@ -1130,17 +1140,32 @@ export default function PatientCardPage() {
             </div>
           </div>
 
-          <div>
-            <label className="label" htmlFor="payment-note">
-              הערה (לא חובה)
-            </label>
-            <input
-              id="payment-note"
-              className="input"
-              placeholder={paymentMethod === "ברטר" ? "למשל: פדיקור" : ""}
-              value={paymentNote}
-              onChange={(e) => setPaymentNote(e.target.value)}
-            />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="label" htmlFor="payment-date">
+                תאריך התשלום
+              </label>
+              <input
+                id="payment-date"
+                type="date"
+                className="input"
+                max={todayLocal()}
+                value={paymentDate}
+                onChange={(e) => setPaymentDate(e.target.value)}
+              />
+            </div>
+            <div className="md:col-span-2 min-w-0">
+              <label className="label" htmlFor="payment-note">
+                הערה (לא חובה)
+              </label>
+              <input
+                id="payment-note"
+                className="input"
+                placeholder={paymentMethod === "ברטר" ? "למשל: פדיקור" : ""}
+                value={paymentNote}
+                onChange={(e) => setPaymentNote(e.target.value)}
+              />
+            </div>
           </div>
 
           {paymentAllocation.allocations.length > 0 && (
