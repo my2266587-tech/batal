@@ -1268,6 +1268,10 @@ export default function PatientCardPage() {
       </Collapsible>
 
       <Collapsible title="תשלומים שהתקבלו" count={payments.length}>
+        <p className="px-4 pt-3 pb-2 text-sm text-ink-500">
+          כאן מופיעים רק תשלומים שנרשמו בכפתור &quot;קיבלתי תשלום&quot;. שורות שסומנו ב-V
+          כשולמו (או שיובאו כשולמו) מופיעות ברשימה &quot;שולם&quot; שלמעלה.
+        </p>
         <div className="divide-y divide-line">
           {payments.length === 0 ? (
             <p className="p-6 text-center text-ink-500">עדיין לא נרשמו תשלומים.</p>
