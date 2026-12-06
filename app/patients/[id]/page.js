@@ -16,6 +16,7 @@ import Collapsible from "@/components/Collapsible";
 import { useUI } from "@/components/UIProvider";
 import { DeleteIcon, DocumentIcon, EditIcon, IconButton } from "@/components/Icons";
 import { buildPaymentsSheetHtml } from "@/lib/paymentsSheet";
+import { buildPaymentReceiptHtml } from "@/lib/paymentReceipt";
 import {
   formatCurrency,
   formatDate,
@@ -821,6 +822,24 @@ export default function PatientCardPage() {
     win.document.close();
   }
 
+  // One-page confirmation for a single payment, to print / save as PDF and
+  // send to the patient.
+  async function printPaymentReceipt(payment) {
+    const html = buildPaymentReceiptHtml({
+      patient,
+      payment,
+      openBalance: totals.unpaid,
+    });
+    const win = window.open("", "_blank");
+    if (!win) {
+      await ui.alert("הדפדפן חסם את פתיחת הדף. יש לאשר חלונות קופצים לאתר הזה ולנסות שוב.");
+      return;
+    }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+  }
+
   if (!supabaseReady) {
     return (
       <div className="space-y-6">
@@ -1277,6 +1296,13 @@ export default function PatientCardPage() {
                     ))}
                   </ul>
                 )}
+                <button
+                  type="button"
+                  className="btn-ghost mt-2 min-h-[44px] text-sm"
+                  onClick={() => printPaymentReceipt(p)}
+                >
+                  🧾 אישור תשלום להדפסה / שליחה
+                </button>
               </div>
             ))
           )}
