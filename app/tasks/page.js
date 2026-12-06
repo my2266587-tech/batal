@@ -24,7 +24,13 @@ import VoiceButton from "@/components/VoiceButton";
 import { storageSafeName } from "@/lib/patientDocuments";
 import Collapsible from "@/components/Collapsible";
 import { useUI } from "@/components/UIProvider";
-import { todayLocal } from "@/components/PatientExpenses";
+import {
+  todayLocal,
+  isReasonableDate,
+  BAD_DATE_MESSAGE,
+  MIN_DATE,
+  MAX_DATE,
+} from "@/components/PatientExpenses";
 import * as XLSX from "xlsx";
 
 const MEETING_TYPES = ["פרונטלית", "טלפונית", "וידאו", "ביקור בית", "אחר"];
@@ -626,6 +632,10 @@ export default function TasksPage() {
   async function handleSubmit(e) {
     e.preventDefault();
     setError("");
+    if (!isReasonableDate(form.date_gregorian)) {
+      setError(BAD_DATE_MESSAGE);
+      return;
+    }
     setSaving(true);
 
     const payload = {
@@ -706,9 +716,14 @@ export default function TasksPage() {
       confirmText: newStatus === "שולם" ? "כן, שולם" : "כן, לא שולם",
     });
     if (!ok) return;
+    // Keep paid_amount in step with the status (same as the patient card),
+    // so the patient's "שולם" / "פתוח לתשלום" totals stay correct.
     const { error: updErr } = await supabase
       .from("tasks")
-      .update({ payment_status: newStatus })
+      .update({
+        payment_status: newStatus,
+        paid_amount: newStatus === "שולם" ? Number(task.total_after_discount) || 0 : 0,
+      })
       .eq("id", task.id);
     if (updErr) {
       console.error("[toggle payment]", updErr.code);
@@ -1065,6 +1080,8 @@ export default function TasksPage() {
             <input
               type="date"
               className="input"
+              min={MIN_DATE}
+              max={MAX_DATE}
               value={form.date_gregorian}
               onChange={(e) => update("date_gregorian", e.target.value)}
             />

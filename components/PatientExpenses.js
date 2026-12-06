@@ -75,6 +75,16 @@ export function todayLocal() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+// Guards against a mistyped year (e.g. "0026" instead of "2026", which then
+// shows as 1926). Empty is allowed — a row may have no date.
+export const MIN_DATE = "2000-01-01";
+export const MAX_DATE = "2099-12-31";
+export function isReasonableDate(value) {
+  if (!value) return true;
+  return value >= MIN_DATE && value <= MAX_DATE;
+}
+export const BAD_DATE_MESSAGE = "התאריך לא תקין — כנראה חסרה ספרה בשנה (למשל 0026 במקום 2026).";
+
 // Rendered by the patient card only while the form is open (one of the big
 // action buttons opens it); closes itself after a successful save.
 export default function PatientExpenses({ patientId, tasks, onSaved, onClose }) {
@@ -124,6 +134,10 @@ export default function PatientExpenses({ patientId, tasks, onSaved, onClose }) 
     const filled = lines.filter((l) => String(l.amount).trim() !== "");
     if (filled.length === 0) {
       setError("לא הוזן אף סכום.");
+      return;
+    }
+    if (!isReasonableDate(date)) {
+      setError(BAD_DATE_MESSAGE);
       return;
     }
     for (const l of filled) {
@@ -192,6 +206,8 @@ export default function PatientExpenses({ patientId, tasks, onSaved, onClose }) 
                 id="expense-date"
                 type="date"
                 className="input"
+                min={MIN_DATE}
+                max={MAX_DATE}
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
               />

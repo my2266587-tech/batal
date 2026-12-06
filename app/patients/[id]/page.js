@@ -7,7 +7,13 @@ import * as XLSX from "xlsx";
 import { supabase, supabaseReady } from "@/lib/supabaseClient";
 import SetupNotice from "@/components/SetupNotice";
 import MultiFilePicker from "@/components/MultiFilePicker";
-import PatientExpenses, { todayLocal } from "@/components/PatientExpenses";
+import PatientExpenses, {
+  todayLocal,
+  isReasonableDate,
+  BAD_DATE_MESSAGE,
+  MIN_DATE,
+  MAX_DATE,
+} from "@/components/PatientExpenses";
 import PatientTasksList, {
   DeleteTaskDialog,
   remainingAmount,
@@ -457,7 +463,8 @@ export default function PatientCardPage() {
         // task's original price — a partial payment already lowered it.
         unpaid += remainingAmount(t);
         paid += Number(t.paid_amount) || 0;
-      } else {
+      } else if (t.payment_status !== "לא לחיוב") {
+        // "לא לחיוב" rows were never charged, so they're not money received.
         paid += Number(t.total_after_discount) || 0;
       }
     });
@@ -479,7 +486,8 @@ export default function PatientCardPage() {
       if (isUnpaidStatus(t.payment_status)) {
         unpaid += remainingAmount(t);
         paid += Number(t.paid_amount) || 0;
-      } else {
+      } else if (t.payment_status !== "לא לחיוב") {
+        // "לא לחיוב" rows were never charged, so they're not money received.
         paid += Number(t.total_after_discount) || 0;
       }
     });
@@ -551,6 +559,10 @@ export default function PatientCardPage() {
     }
     if (!(amount > 0)) {
       setChargeError("יש להזין סכום גדול מ-0.");
+      return;
+    }
+    if (!isReasonableDate(chargeDate)) {
+      setChargeError(BAD_DATE_MESSAGE);
       return;
     }
     setSavingCharge(true);
@@ -642,8 +654,11 @@ export default function PatientCardPage() {
       return;
     }
     const paidAt = paymentDate || todayLocal();
-    if (paidAt > todayLocal()) {
-      ui.toast("תאריך התשלום לא יכול להיות בעתיד", "error");
+    if (paidAt > todayLocal() || !isReasonableDate(paidAt)) {
+      ui.toast(
+        paidAt > todayLocal() ? "תאריך התשלום לא יכול להיות בעתיד" : BAD_DATE_MESSAGE,
+        "error",
+      );
       return;
     }
 
@@ -933,7 +948,7 @@ export default function PatientCardPage() {
             {formatCurrency(totals.paid)}
           </div>
           <div className="text-sm text-ink-500 mt-1">
-            {formatDecimalHoursAsHHMM(totals.hours)} שעות
+            {formatDecimalHoursAsHHMM(totals.hours)} שעות · הפירוט ברשימה &quot;שולם&quot; למטה
           </div>
         </div>
       </section>
@@ -1010,6 +1025,8 @@ export default function PatientCardPage() {
                   id="charge-date"
                   type="date"
                   className="input"
+                  min={MIN_DATE}
+                  max={MAX_DATE}
                   value={chargeDate}
                   onChange={(e) => setChargeDate(e.target.value)}
                 />
@@ -1208,7 +1225,9 @@ export default function PatientCardPage() {
           )}
           {paymentAllocation.leftover > 0.009 && (
             <p className="text-sm text-amber-700">
-              {formatCurrency(paymentAllocation.leftover)} יותר מהחוב — הסכום הזה לא יירשם.
+              {formatCurrency(paymentAllocation.leftover)} יותר מהחוב הפתוח, והסכום הזה לא יירשם.
+              אם התשלום כולל חיוב שעוד לא נרשם (למשל התשלום החודשי) — קודם &quot;+ הוספת חיוב&quot;,
+              ורק אחר כך רישום התשלום.
             </p>
           )}
 
