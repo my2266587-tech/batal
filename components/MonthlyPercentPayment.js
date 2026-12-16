@@ -80,6 +80,8 @@ export default function MonthlyPercentPayment({ patientId, tasks, methods, onSav
           patient_id: patientId,
           date_gregorian: paidAt,
           task_definition: definition,
+          // Shown in the "סוג" column of the printed payments sheet / Excel.
+          meeting_type: "תשלום 12%",
           hours: 0,
           total_before_discount: finalAmount,
           total_after_discount: finalAmount,
