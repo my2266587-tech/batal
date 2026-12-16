@@ -20,6 +20,8 @@ import PatientTasksList, {
 } from "@/components/PatientTasksList";
 import Collapsible from "@/components/Collapsible";
 import MonthlyPercentPayment from "@/components/MonthlyPercentPayment";
+import PercentPlanCard from "@/components/PercentPlanCard";
+import { ensurePlanRows } from "@/lib/percentPlan";
 import { useUI } from "@/components/UIProvider";
 import { DeleteIcon, DocumentIcon, EditIcon, IconButton } from "@/components/Icons";
 import { buildPaymentsSheetHtml } from "@/lib/paymentsSheet";
@@ -122,6 +124,8 @@ export default function PatientCardPage() {
   const [expenseOpen, setExpenseOpen] = useState(false);
   // The monthly 12% payment form (components/MonthlyPercentPayment.js).
   const [percentPayOpen, setPercentPayOpen] = useState(false);
+  // Month to open the 12% form on (clicked in the 12% plan card), or "".
+  const [percentPayMonth, setPercentPayMonth] = useState("");
 
   // Row pending deletion (drives the confirmation dialog).
   const [taskToDelete, setTaskToDelete] = useState(null);
@@ -193,8 +197,25 @@ export default function PatientCardPage() {
     // Payments history is additive (migrations/20260903_payments_history.sql) —
     // don't block the whole page on it if that migration hasn't run yet.
     if (payRes.error) console.warn("[payments history] load failed:", payRes.error);
+    // 12% plan: add the rows of plan months that have arrived since the last
+    // visit (lib/percentPlan.js), then show the up-to-date list.
+    let taskRows = tRes.data || [];
+    if (!tRes.error) {
+      const plan = await ensurePlanRows(id, taskRows);
+      if (plan.error) console.warn("[12% plan] adding month rows failed:", plan.error.code);
+      if (plan.created > 0) {
+        const again = await supabase
+          .from("tasks")
+          .select("*")
+          .eq("patient_id", id)
+          .order("date_gregorian", { ascending: false, nullsFirst: false })
+          .order("start_time", { ascending: false, nullsFirst: false })
+          .order("created_at", { ascending: false });
+        if (!again.error) taskRows = again.data || [];
+      }
+    }
     setPatient(pRes.data || null);
-    setTasks(tRes.data || []);
+    setTasks(taskRows);
     setDocs(dRes.data || []);
     setLinkedContacts(pcRes.data || []);
     setAllContacts(cRes.data || []);
@@ -642,7 +663,8 @@ export default function PatientCardPage() {
     setExpenseOpen(true);
   }
 
-  function openPercentPayForm() {
+  function openPercentPayForm(month = "") {
+    setPercentPayMonth(typeof month === "string" ? month : "");
     setChargeFormOpen(false);
     setPaymentFormOpen(false);
     setExpenseOpen(false);
@@ -999,7 +1021,7 @@ export default function PatientCardPage() {
             "action-btn action-btn-pay col-span-2 md:col-span-1" +
             (percentPayOpen ? " action-btn-active" : "")
           }
-          onClick={openPercentPayForm}
+          onClick={() => openPercentPayForm()}
         >
           ✓ קיבלתי 12%
         </button>
@@ -1133,6 +1155,8 @@ export default function PatientCardPage() {
 
       {percentPayOpen && (
         <MonthlyPercentPayment
+          key={percentPayMonth || "default"}
+          initialMonth={percentPayMonth || undefined}
           patientId={id}
           tasks={tasks}
           methods={PAYMENT_METHODS}
@@ -1286,6 +1310,16 @@ export default function PatientCardPage() {
           </div>
         </section>
       )}
+
+      <PercentPlanCard
+        patientId={id}
+        tasks={tasks}
+        onSaved={loadAll}
+        onPay={(ym) => {
+          openPercentPayForm(ym);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+      />
 
       <section className="card overflow-hidden">
         <div

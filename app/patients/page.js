@@ -9,6 +9,7 @@ import { ChevronDownIcon, EditIcon, IconButton, SearchIcon } from "@/components/
 import { useUI } from "@/components/UIProvider";
 import { remainingAmount } from "@/components/PatientTasksList";
 import { formatCurrency } from "@/lib/format";
+import { ensureAllPlanRows } from "@/lib/percentPlan";
 
 const STATUSES = ["פעיל", "לא פעיל", "בהמתנה"];
 const UNPAID_STATUSES = ["לא שולם", "שולם חלקית"];
@@ -34,6 +35,10 @@ function toNumOrNull(v) {
 // Open balance per patient, from all unpaid / partly paid rows. Paged,
 // because Supabase silently returns at most 1,000 rows per request.
 async function loadBalances() {
+  // 12% plans: add rows for plan months that have arrived, so the balance
+  // includes them even before the patient card is opened.
+  const plans = await ensureAllPlanRows();
+  if (plans.error) console.warn("[12% plan] adding month rows failed:", plans.error.code);
   const PAGE = 1000;
   const balances = {};
   for (let from = 0; ; from += PAGE) {
