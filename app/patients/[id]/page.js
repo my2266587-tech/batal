@@ -201,7 +201,7 @@ export default function PatientCardPage() {
     // visit (lib/percentPlan.js), then show the up-to-date list.
     let taskRows = tRes.data || [];
     if (!tRes.error) {
-      const plan = await ensurePlanRows(id, taskRows);
+      const plan = await ensurePlanRows(id, taskRows, pRes.data?.percent_plan);
       if (plan.error) console.warn("[12% plan] adding month rows failed:", plan.error.code);
       if (plan.created > 0) {
         const again = await supabase
@@ -1157,6 +1157,7 @@ export default function PatientCardPage() {
         <MonthlyPercentPayment
           key={percentPayMonth || "default"}
           initialMonth={percentPayMonth || undefined}
+          storedPlan={patient.percent_plan}
           patientId={id}
           tasks={tasks}
           methods={PAYMENT_METHODS}
@@ -1313,6 +1314,7 @@ export default function PatientCardPage() {
 
       <PercentPlanCard
         patientId={id}
+        storedPlan={patient.percent_plan}
         tasks={tasks}
         onSaved={loadAll}
         onPay={(ym) => {

@@ -24,9 +24,9 @@ import {
 // Either way a record goes into "תשלומים שהתקבלו", and session debts are
 // NOT touched (unlike the regular "קיבלתי תשלום", oldest debt first).
 
-export default function MonthlyPercentPayment({ patientId, tasks, methods, initialMonth, onSaved, onClose }) {
+export default function MonthlyPercentPayment({ patientId, tasks, storedPlan, methods, initialMonth, onSaved, onClose }) {
   const ui = useUI();
-  const plan = useMemo(() => findPlan(tasks), [tasks]);
+  const plan = useMemo(() => findPlan(tasks, storedPlan), [tasks, storedPlan]);
   const months = useMemo(() => planMonths(plan, tasks), [plan, tasks]);
 
   const firstOpen = months.find((m) => m.status === "due" || m.status === "partial");

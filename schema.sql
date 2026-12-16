@@ -176,3 +176,5 @@ create policy "ivr_sessions_all" on ivr_sessions for all using (true) with check
 
 drop policy if exists "phone_recordings_all" on phone_recordings;
 create policy "phone_recordings_all" on phone_recordings for all using (true) with check (true);
+-- מיגרציה: תוכנית 12% חודשית — ראו migrations/20261216_percent_plan.sql
+alter table patients add column if not exists percent_plan jsonb;

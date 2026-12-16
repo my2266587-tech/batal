@@ -143,6 +143,8 @@ batal/
 alter table patients add column if not exists treatment_type text;
 alter table patients add column if not exists hourly_rate numeric(10,2);
 alter table patients add column if not exists hourly_rate_discounted numeric(10,2);
+-- תוכנית 12% חודשית (migrations/20261216_percent_plan.sql)
+alter table patients add column if not exists percent_plan jsonb;
 ```
 (הקטעים האלה גם נמצאים בתחתית `schema.sql` ובטוחים להרצה חוזרת.)
 
