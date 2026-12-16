@@ -18,6 +18,7 @@ import {
   monthLabel,
   planMonths,
   planRowPayload,
+  reversePercentPayment,
   savePlan,
   setMonthAmount,
   todayYm,
@@ -46,6 +47,9 @@ export default function PercentPlanCard({ patientId, tasks, storedPlan, payments
   // The "received 12%" form, inside this card: null = closed,
   // "" = default month (first unpaid), "YYYY-MM" = a month that was clicked.
   const [payMonth, setPayMonth] = useState(null);
+  // A recorded 12% payment being corrected (e.g. entered on the wrong month).
+  const [editingPayment, setEditingPayment] = useState(null);
+  const [busyPaymentId, setBusyPaymentId] = useState(null);
 
   // Every payment that went (also) to a 12% row — the 12% payment history.
   const percentPayments = useMemo(() => {
@@ -55,7 +59,10 @@ export default function PercentPlanCard({ patientId, tasks, storedPlan, payments
         const allocs = (Array.isArray(p.allocations) ? p.allocations : []).filter(
           (a) => ids.has(a.task_id) || (a.task_definition || "").startsWith("12% —"),
         );
-        return allocs.length ? { payment: p, allocs } : null;
+        // Editable only when the whole payment went to 12% rows (not one
+        // that was split with regular charges via "קיבלתי תשלום").
+        const editable = allocs.length > 0 && allocs.length === (p.allocations || []).length;
+        return allocs.length ? { payment: p, allocs, editable } : null;
       })
       .filter(Boolean);
   }, [tasks, payments]);
@@ -418,6 +425,7 @@ export default function PercentPlanCard({ patientId, tasks, storedPlan, payments
       className="action-btn action-btn-pay min-h-[44px] px-5"
       onClick={() => {
         setFormMode(null);
+        setEditingPayment(null);
         setPayMonth("");
       }}
     >
@@ -425,8 +433,37 @@ export default function PercentPlanCard({ patientId, tasks, storedPlan, payments
     </button>
   );
 
-  const payForm =
-    payMonth !== null ? (
+  async function deletePayment(p) {
+    const ok = await ui.confirm({
+      title: "למחוק את התשלום?",
+      message: `${formatCurrency(p.amount)} מ-${formatDate(p.paid_at)}. החודש שעליו נרשם יחזור למצב שהיה בו לפני התשלום.`,
+      confirmText: "מחיקה",
+      danger: true,
+    });
+    if (!ok) return;
+    setBusyPaymentId(p.id);
+    const err = await reversePercentPayment(p, storedPlan);
+    setBusyPaymentId(null);
+    if (err) {
+      ui.toast("המחיקה לא הושלמה: " + (err.message || ""), "error");
+    } else {
+      ui.toast("התשלום נמחק");
+    }
+    onSaved?.();
+  }
+
+  const payForm = editingPayment ? (
+    <MonthlyPercentPayment
+      key={"edit-" + editingPayment.id}
+      editing={{ payment: editingPayment }}
+      storedPlan={storedPlan}
+      patientId={patientId}
+      tasks={tasks}
+      methods={methods || []}
+      onSaved={onSaved}
+      onClose={() => setEditingPayment(null)}
+    />
+  ) : payMonth !== null ? (
       <MonthlyPercentPayment
         key={payMonth || "default"}
         initialMonth={payMonth || undefined}
@@ -451,7 +488,7 @@ export default function PercentPlanCard({ patientId, tasks, storedPlan, payments
         <p className="text-sm text-ink-500">עדיין לא נרשמו תשלומי 12%.</p>
       ) : (
         <ul className="divide-y divide-line rounded-xl border border-line">
-          {percentPayments.map(({ payment: p, allocs }) => (
+          {percentPayments.map(({ payment: p, allocs, editable }) => (
             <li key={p.id} className="p-3 flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
@@ -467,6 +504,30 @@ export default function PercentPlanCard({ patientId, tasks, storedPlan, payments
                 <span className="font-semibold text-emerald-700 tabular-nums">
                   {formatCurrency(allocs.reduce((s, a) => s + (Number(a.amount) || 0), 0))}
                 </span>
+                {editable && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-ghost min-h-[44px] text-sm"
+                      disabled={busyPaymentId === p.id}
+                      onClick={() => {
+                        setFormMode(null);
+                        setPayMonth(null);
+                        setEditingPayment(p);
+                      }}
+                    >
+                      ✎ עריכה
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost min-h-[44px] text-sm text-red-700"
+                      disabled={busyPaymentId === p.id}
+                      onClick={() => deletePayment(p)}
+                    >
+                      {busyPaymentId === p.id ? "מוחק..." : "מחיקה"}
+                    </button>
+                  </>
+                )}
                 {onPrintReceipt && (
                   <button
                     type="button"
@@ -545,6 +606,7 @@ export default function PercentPlanCard({ patientId, tasks, storedPlan, payments
                 className="btn-ghost min-h-[44px]"
                 onClick={() => {
                   setPayMonth(null);
+                  setEditingPayment(null);
                   openEdit();
                 }}
               >
@@ -582,6 +644,7 @@ export default function PercentPlanCard({ patientId, tasks, storedPlan, payments
                     className="w-full min-h-[44px] rounded-xl border border-line p-2 flex flex-col items-start gap-1 text-right hover:bg-surface-subtle"
                     onClick={() => {
                       setFormMode(null);
+                      setEditingPayment(null);
                       setPayMonth(m.ym);
                     }}
                   >

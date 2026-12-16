@@ -1,36 +1,53 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { supabase } from "@/lib/supabaseClient";
 import { useUI } from "@/components/UIProvider";
 import { formatCurrency } from "@/lib/format";
 import { todayLocal, isReasonableDate, BAD_DATE_MESSAGE } from "@/components/PatientExpenses";
 import { remainingAmount } from "@/components/PatientTasksList";
 import {
   PERCENT_PREFIX,
-  PERCENT_TYPE,
   findPlan,
   isPercentRow,
   monthLabel,
   planMonths,
-  planRowPayload,
+  recordPercentPayment,
+  reversePercentPayment,
+  rowMonth,
   todayYm,
 } from "@/lib/percentPlan";
 
-// "קיבלתי 12%" — records a monthly 12% payment in one step.
-// - Month that is part of the 24-month plan (lib/percentPlan.js): pays that
-//   month's row (creating it, if paid ahead of time).
-// - Any other month: saves a 12% row that is already paid.
-// Either way a record goes into "תשלומים שהתקבלו", and session debts are
-// NOT touched (unlike the regular "קיבלתי תשלום", oldest debt first).
+// The 12% payment form inside the 12% plan card (components/PercentPlanCard.js).
+// New payment: pays the chosen month (lib/percentPlan.js → recordPercentPayment).
+// Editing (`editing` = { payment }): the old payment is undone and the
+// corrected one recorded in its place — e.g. it was entered on the wrong month.
+// Session debts are never touched.
 
-export default function MonthlyPercentPayment({ patientId, tasks, storedPlan, methods, initialMonth, onSaved, onClose }) {
+export default function MonthlyPercentPayment({
+  patientId,
+  tasks,
+  storedPlan,
+  methods,
+  initialMonth,
+  editing,
+  onSaved,
+  onClose,
+}) {
   const ui = useUI();
   const plan = useMemo(() => findPlan(tasks, storedPlan), [tasks, storedPlan]);
   const months = useMemo(() => planMonths(plan, tasks), [plan, tasks]);
+  const editPayment = editing?.payment || null;
+
+  // The month the edited payment was for.
+  const editMonth = useMemo(() => {
+    if (!editPayment) return null;
+    const a = (editPayment.allocations || [])[0];
+    const row = (tasks || []).find((t) => t.id === a?.task_id);
+    return rowMonth(row || { task_definition: a?.task_definition, date_gregorian: a?.date_gregorian });
+  }, [editPayment, tasks]);
 
   const firstOpen = months.find((m) => m.status === "due" || m.status === "partial");
-  const startMonth = initialMonth || firstOpen?.ym || todayYm();
+  const startMonth = editMonth || initialMonth || firstOpen?.ym || todayYm();
   const planMonthFor = (ym) => months.find((m) => m.ym === ym) || null;
   const owedFor = (ym) => {
     const pm = planMonthFor(ym);
@@ -40,43 +57,25 @@ export default function MonthlyPercentPayment({ patientId, tasks, storedPlan, me
 
   const [month, setMonth] = useState(startMonth);
   const [amount, setAmount] = useState(() => {
+    if (editPayment) return String(Number(editPayment.amount) || "");
     const owed = owedFor(startMonth);
     return owed ? String(owed) : "";
   });
-  const [method, setMethod] = useState("");
-  const [paidAt, setPaidAt] = useState(todayLocal());
-  const [note, setNote] = useState("");
+  const [method, setMethod] = useState(editPayment?.method || "");
+  const [paidAt, setPaidAt] = useState(editPayment?.paid_at || todayLocal());
+  const [note, setNote] = useState(editPayment?.note || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   const planMonth = planMonthFor(month);
-  const finalAmount = Number(amount) || 0;
+  const finalAmount = Math.round((Number(amount) || 0) * 100) / 100;
+  const sameAsEdited = Boolean(editPayment) && month === editMonth;
 
   function changeMonth(ym) {
     setMonth(ym);
+    if (editPayment) return; // keep the amount that was actually paid
     const owed = owedFor(ym);
     if (owed !== null) setAmount(owed > 0 ? String(owed) : "");
-  }
-
-  async function logPayment(task, definition, date, fullyPaid) {
-    const paymentRow = {
-      patient_id: patientId,
-      amount: finalAmount,
-      paid_at: paidAt,
-      allocations: [
-        { task_id: task.id, task_definition: definition, date_gregorian: date, amount: finalAmount, fully_paid: fullyPaid },
-      ],
-    };
-    const extras = { method: method || null, note: note.trim() || null };
-    let { error: payErr } = await supabase.from("payments").insert([{ ...paymentRow, ...extras }]);
-    // method/note are additive (migrations/20261028_payment_method.sql).
-    if (
-      payErr &&
-      (payErr.code === "PGRST204" || payErr.code === "42703" || /\b(method|note)\b/i.test(payErr.message || ""))
-    ) {
-      ({ error: payErr } = await supabase.from("payments").insert([paymentRow]));
-    }
-    return payErr;
   }
 
   async function save(e) {
@@ -95,121 +94,73 @@ export default function MonthlyPercentPayment({ patientId, tasks, storedPlan, me
       return;
     }
 
-    // Plan month that already has a row and nothing left to pay, or a
-    // non-plan month that already has a 12% row → ask before adding more.
-    const genericLabel = `${PERCENT_PREFIX} ${monthLabel(month)}`;
-    const alreadyPaid = planMonth
-      ? planMonth.status === "paid"
-      : (tasks || []).some((t) => isPercentRow(t) && (t.task_definition || "").startsWith(genericLabel));
-    if (alreadyPaid) {
-      const ok = await ui.confirm({
-        title: "כבר נרשם תשלום 12% לחודש הזה",
-        message: `ל${monthLabel(month)} כבר יש תשלום 12%. לרשום עוד תשלום?`,
-        confirmText: "כן, לרשום",
-      });
-      if (!ok) return;
+    // Month already paid → ask before adding more (not when the edited
+    // payment itself is what paid it).
+    if (!sameAsEdited) {
+      const genericLabel = `${PERCENT_PREFIX} ${monthLabel(month)}`;
+      const alreadyPaid = planMonth
+        ? planMonth.status === "paid"
+        : (tasks || []).some((t) => isPercentRow(t) && (t.task_definition || "").startsWith(genericLabel));
+      if (alreadyPaid) {
+        const ok = await ui.confirm({
+          title: "כבר נרשם תשלום 12% לחודש הזה",
+          message: `ל${monthLabel(month)} כבר יש תשלום 12%. לרשום עוד תשלום?`,
+          confirmText: "כן, לרשום",
+        });
+        if (!ok) return;
+      }
     }
 
     setSaving(true);
-
-    // Case 1: pay down the existing (unpaid / partly paid) plan row.
-    if (planMonth?.row && planMonth.status !== "paid") {
-      const row = planMonth.row;
-      const total = Number(row.total_after_discount) || 0;
-      const newPaid = (Number(row.paid_amount) || 0) + finalAmount;
-      const fully = newPaid >= total - 0.009;
-      const update = fully
-        ? { paid_amount: newPaid, payment_status: "שולם" }
-        : { paid_amount: newPaid, payment_status: "שולם חלקית" };
-      // Paid more than the month's 12% → the row grows to what was paid.
-      if (newPaid > total + 0.009) {
-        update.total_before_discount = newPaid;
-        update.total_after_discount = newPaid;
-      }
-      const { error: updErr } = await supabase.from("tasks").update(update).eq("id", row.id);
-      if (updErr) {
+    if (editPayment) {
+      const revErr = await reversePercentPayment(editPayment, storedPlan);
+      if (revErr) {
         setSaving(false);
-        setError("התשלום לא נשמר. נסי שוב." + (updErr.message ? ` (${updErr.message})` : ""));
-        return;
-      }
-      const payErr = await logPayment(row, row.task_definition, row.date_gregorian, fully);
-      if (payErr) {
-        // Undo the row update so nothing is left half-saved.
-        const { error: rbErr } = await supabase
-          .from("tasks")
-          .update({
-            paid_amount: Number(row.paid_amount) || 0,
-            payment_status: row.payment_status,
-            total_before_discount: row.total_before_discount,
-            total_after_discount: row.total_after_discount,
-          })
-          .eq("id", row.id);
-        setSaving(false);
-        setError(
-          rbErr
-            ? "התשלום נשמר רק חלקית — יש לבדוק את השורה \"" + row.task_definition + "\"."
-            : "התשלום לא נשמר. נסי שוב." + (payErr.message ? ` (${payErr.message})` : ""),
-        );
+        setError("השינוי לא נשמר. נסי שוב." + (revErr.message ? ` (${revErr.message})` : ""));
         onSaved?.();
         return;
       }
-      finish();
-      return;
     }
-
-    // Case 2: create a new, already-paid row (plan month paid ahead of time,
-    // an extra payment, or a month outside the plan).
-    const payload = planMonth && !planMonth.row
-      ? planRowPayload(patientId, plan, planMonth.index, {
-          total_before_discount: finalAmount,
-          total_after_discount: finalAmount,
-        })
-      : {
-          patient_id: patientId,
-          date_gregorian: paidAt,
-          task_definition: genericLabel,
-          meeting_type: PERCENT_TYPE,
-          hours: 0,
-          total_before_discount: finalAmount,
-          total_after_discount: finalAmount,
-          status: "בוצע",
-        };
-    payload.paid_amount = finalAmount;
-    payload.payment_status = "שולם";
-    const { data: task, error: taskErr } = await supabase.from("tasks").insert([payload]).select("id").single();
-    if (taskErr || !task) {
-      setSaving(false);
-      setError("התשלום לא נשמר. נסי שוב." + (taskErr?.message ? ` (${taskErr.message})` : ""));
-      return;
-    }
-    const payErr = await logPayment(task, payload.task_definition, payload.date_gregorian, true);
-    if (payErr) {
-      const { error: rbErr } = await supabase.from("tasks").delete().eq("id", task.id);
-      setSaving(false);
-      console.warn("[monthly percent] payment insert failed:", payErr.code);
+    const res = await recordPercentPayment({
+      patientId,
+      storedPlan,
+      month,
+      amount: finalAmount,
+      paidAt,
+      method,
+      note,
+    });
+    setSaving(false);
+    if (res.error) {
+      console.warn("[12% payment] save failed:", res.error.code);
       setError(
-        rbErr
-          ? "התשלום נשמר רק חלקית — יש למחוק ידנית את השורה \"" + payload.task_definition + "\" ולנסות שוב."
-          : "התשלום לא נשמר. נסי שוב." + (payErr.message ? ` (${payErr.message})` : ""),
+        (editPayment
+          ? "התשלום הישן בוטל, אבל התשלום המתוקן לא נשמר — יש לרשום אותו שוב בכפתור \"קיבלתי תשלום 12%\"."
+          : res.partial
+            ? "התשלום נשמר רק חלקית — יש לבדוק את חודש " + monthLabel(month) + "."
+            : "התשלום לא נשמר. נסי שוב.") + (res.error.message ? ` (${res.error.message})` : ""),
       );
       onSaved?.();
       return;
     }
-    finish();
-  }
-
-  function finish() {
-    setSaving(false);
-    ui.toast(`נרשם תשלום 12% ל${monthLabel(month)}: ${formatCurrency(finalAmount)}`);
+    ui.toast(
+      editPayment
+        ? `התשלום עודכן: ${monthLabel(month)}, ${formatCurrency(finalAmount)}`
+        : `נרשם תשלום 12% ל${monthLabel(month)}: ${formatCurrency(finalAmount)}`,
+    );
     onSaved?.();
     onClose?.();
   }
 
   return (
     <section className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
-      <h2 className="text-xl font-bold text-ink-900">קיבלתי תשלום 12%</h2>
+      <h2 className="text-xl font-bold text-ink-900">
+        {editPayment ? "עריכת תשלום 12%" : "קיבלתי תשלום 12%"}
+      </h2>
       <p className="text-sm text-ink-500 mt-1">
-        התשלום נכנס לרשימת &quot;תשלומים שהתקבלו&quot; ולדף התשלומים — בלי לגעת בחובות של הפגישות.
+        {editPayment
+          ? "אפשר לתקן חודש, סכום, תאריך, אופן תשלום והערה. החודש הקודם יחזור למצב שהיה בו לפני התשלום."
+          : "התשלום נכנס לרשימת \"תשלומים שהתקבלו\" ולדף התשלומים — בלי לגעת בחובות של הפגישות."}
       </p>
       <form onSubmit={save} className="space-y-4 mt-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -228,7 +179,7 @@ export default function MonthlyPercentPayment({ patientId, tasks, storedPlan, me
             {planMonth && (
               <div className="text-sm text-ink-500 mt-1">
                 חודש {planMonth.index} מתוך {plan.months} בתוכנית
-                {planMonth.status === "paid" ? " · כבר שולם" : ""}
+                {planMonth.status === "paid" && !sameAsEdited ? " · כבר שולם" : ""}
               </div>
             )}
           </div>
@@ -294,7 +245,7 @@ export default function MonthlyPercentPayment({ patientId, tasks, storedPlan, me
             className="btn-primary min-h-[44px] px-8 bg-emerald-600 hover:bg-emerald-700"
             disabled={saving || !(finalAmount > 0)}
           >
-            {saving ? "שומר..." : `שמירה — ${formatCurrency(finalAmount)}`}
+            {saving ? "שומר..." : `${editPayment ? "שמירת השינוי" : "שמירה"} — ${formatCurrency(finalAmount)}`}
           </button>
           <button type="button" className="btn-ghost min-h-[44px]" onClick={onClose} disabled={saving}>
             ביטול
