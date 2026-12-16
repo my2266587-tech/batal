@@ -19,6 +19,7 @@ import PatientTasksList, {
   remainingAmount,
 } from "@/components/PatientTasksList";
 import Collapsible from "@/components/Collapsible";
+import MonthlyPercentPayment from "@/components/MonthlyPercentPayment";
 import { useUI } from "@/components/UIProvider";
 import { DeleteIcon, DocumentIcon, EditIcon, IconButton } from "@/components/Icons";
 import { buildPaymentsSheetHtml } from "@/lib/paymentsSheet";
@@ -119,6 +120,8 @@ export default function PatientCardPage() {
 
   // Travel / expenses form (components/PatientExpenses.js).
   const [expenseOpen, setExpenseOpen] = useState(false);
+  // The monthly 12% payment form (components/MonthlyPercentPayment.js).
+  const [percentPayOpen, setPercentPayOpen] = useState(false);
 
   // Row pending deletion (drives the confirmation dialog).
   const [taskToDelete, setTaskToDelete] = useState(null);
@@ -527,6 +530,7 @@ export default function PatientCardPage() {
   function openChargeForm() {
     setPaymentFormOpen(false);
     setExpenseOpen(false);
+    setPercentPayOpen(false);
     setChargeDate(todayLocal());
     setChargeLabel("");
     setChargeAmount("");
@@ -626,6 +630,7 @@ export default function PatientCardPage() {
   function openPaymentForm() {
     setChargeFormOpen(false);
     setExpenseOpen(false);
+    setPercentPayOpen(false);
     setPaymentDate(todayLocal());
     setPaymentFormOpen(true);
   }
@@ -633,7 +638,15 @@ export default function PatientCardPage() {
   function openExpenseForm() {
     setChargeFormOpen(false);
     setPaymentFormOpen(false);
+    setPercentPayOpen(false);
     setExpenseOpen(true);
+  }
+
+  function openPercentPayForm() {
+    setChargeFormOpen(false);
+    setPaymentFormOpen(false);
+    setExpenseOpen(false);
+    setPercentPayOpen(true);
   }
 
   function closePaymentForm() {
@@ -953,7 +966,7 @@ export default function PatientCardPage() {
         </div>
       </section>
 
-      <section className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <section className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <Link href={`/tasks?new=1&patient=${patient.id}`} className="action-btn">
           + פגישה / משימה
         </Link>
@@ -979,6 +992,16 @@ export default function PatientCardPage() {
           title={hasDebt ? undefined : "אין חוב פתוח"}
         >
           ✓ קיבלתי תשלום
+        </button>
+        <button
+          type="button"
+          className={
+            "action-btn action-btn-pay col-span-2 md:col-span-1" +
+            (percentPayOpen ? " action-btn-active" : "")
+          }
+          onClick={openPercentPayForm}
+        >
+          ✓ קיבלתי 12%
         </button>
       </section>
 
@@ -1105,6 +1128,16 @@ export default function PatientCardPage() {
           tasks={tasks}
           onSaved={loadAll}
           onClose={() => setExpenseOpen(false)}
+        />
+      )}
+
+      {percentPayOpen && (
+        <MonthlyPercentPayment
+          patientId={id}
+          tasks={tasks}
+          methods={PAYMENT_METHODS}
+          onSaved={loadAll}
+          onClose={() => setPercentPayOpen(false)}
         />
       )}
 
