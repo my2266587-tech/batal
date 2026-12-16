@@ -4,15 +4,17 @@ import { useMemo, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { useUI } from "@/components/UIProvider";
 import Collapsible from "@/components/Collapsible";
+import MonthlyPercentPayment from "@/components/MonthlyPercentPayment";
 import { EditIcon, IconButton } from "@/components/Icons";
 import { remainingAmount } from "@/components/PatientTasksList";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, formatDate } from "@/lib/format";
 import {
   addMonths,
   applyPlanEdit,
   deletePlan,
   findPlan,
   isMissingPlanColumn,
+  isPercentRow,
   monthLabel,
   planMonths,
   planRowPayload,
@@ -36,10 +38,31 @@ const STATUS = {
 const MISSING_COLUMN_MESSAGE =
   "כדי לשמור שינויים בתוכנית צריך להריץ פעם אחת את הקובץ migrations/20261216_percent_plan.sql ב-Supabase (SQL Editor).";
 
-export default function PercentPlanCard({ patientId, tasks, storedPlan, onSaved, onPay }) {
+export default function PercentPlanCard({ patientId, tasks, storedPlan, payments, methods, onSaved, onPrintReceipt }) {
   const ui = useUI();
   const plan = useMemo(() => findPlan(tasks, storedPlan), [tasks, storedPlan]);
   const months = useMemo(() => planMonths(plan, tasks), [plan, tasks]);
+
+  // The "received 12%" form, inside this card: null = closed,
+  // "" = default month (first unpaid), "YYYY-MM" = a month that was clicked.
+  const [payMonth, setPayMonth] = useState(null);
+
+  // Every payment that went (also) to a 12% row — the 12% payment history.
+  const percentPayments = useMemo(() => {
+    const ids = new Set((tasks || []).filter(isPercentRow).map((t) => t.id));
+    return (payments || [])
+      .map((p) => {
+        const allocs = (Array.isArray(p.allocations) ? p.allocations : []).filter(
+          (a) => ids.has(a.task_id) || (a.task_definition || "").startsWith("12% —"),
+        );
+        return allocs.length ? { payment: p, allocs } : null;
+      })
+      .filter(Boolean);
+  }, [tasks, payments]);
+  const percentPaidTotal = percentPayments.reduce(
+    (s, x) => s + x.allocs.reduce((a, b) => a + (Number(b.amount) || 0), 0),
+    0,
+  );
 
   const [formMode, setFormMode] = useState(null); // null | "create" | "edit"
   const [start, setStart] = useState(todayYm());
@@ -389,6 +412,78 @@ export default function PercentPlanCard({ patientId, tasks, storedPlan, onSaved,
     </form>
   );
 
+  const payButton = (
+    <button
+      type="button"
+      className="action-btn action-btn-pay min-h-[44px] px-5"
+      onClick={() => {
+        setFormMode(null);
+        setPayMonth("");
+      }}
+    >
+      ✓ קיבלתי תשלום 12%
+    </button>
+  );
+
+  const payForm =
+    payMonth !== null ? (
+      <MonthlyPercentPayment
+        key={payMonth || "default"}
+        initialMonth={payMonth || undefined}
+        storedPlan={storedPlan}
+        patientId={patientId}
+        tasks={tasks}
+        methods={methods || []}
+        onSaved={onSaved}
+        onClose={() => setPayMonth(null)}
+      />
+    ) : null;
+
+  const history = (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-base font-semibold text-ink-900">
+          פירוט תשלומי 12% <span className="text-ink-500 font-normal">({percentPayments.length})</span>
+        </h3>
+        <span className="font-semibold text-emerald-700 tabular-nums">{formatCurrency(percentPaidTotal)}</span>
+      </div>
+      {percentPayments.length === 0 ? (
+        <p className="text-sm text-ink-500">עדיין לא נרשמו תשלומי 12%.</p>
+      ) : (
+        <ul className="divide-y divide-line rounded-xl border border-line">
+          {percentPayments.map(({ payment: p, allocs }) => (
+            <li key={p.id} className="p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="whitespace-nowrap text-ink-500">{formatDate(p.paid_at)}</span>
+                  {p.method && <span className="badge-neutral">{p.method}</span>}
+                  {p.note && <span className="text-ink-700">{p.note}</span>}
+                </div>
+                <div className="text-ink-900 mt-0.5">
+                  {allocs.map((a) => (a.task_definition || "").replace(/^12% —\s*/, "")).join(" · ")}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-emerald-700 tabular-nums">
+                  {formatCurrency(allocs.reduce((s, a) => s + (Number(a.amount) || 0), 0))}
+                </span>
+                {onPrintReceipt && (
+                  <button
+                    type="button"
+                    className="btn-ghost min-h-[44px] text-sm"
+                    onClick={() => onPrintReceipt(p)}
+                  >
+                    🧾 אישור
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+
   if (!plan) {
     return (
       <Collapsible title="תוכנית 12% חודשית">
@@ -401,11 +496,16 @@ export default function PercentPlanCard({ patientId, tasks, storedPlan, onSaved,
                 עדיין לא הוגדרה תוכנית. בתוכנית המטופל משלם 12% מההכנסה בכל חודש, למשך מספר חודשים
                 קבוע (בדרך כלל 24).
               </p>
-              <button type="button" className="btn-primary min-h-[44px] px-6" onClick={openCreate}>
-                הגדרת תוכנית 12%
-              </button>
+              <div className="flex flex-wrap gap-3">
+                <button type="button" className="btn-primary min-h-[44px] px-6" onClick={openCreate}>
+                  הגדרת תוכנית 12%
+                </button>
+                {payButton}
+              </div>
             </>
           )}
+          {payForm}
+          {(percentPayments.length > 0 || payMonth !== null) && history}
         </div>
       </Collapsible>
     );
@@ -438,11 +538,22 @@ export default function PercentPlanCard({ patientId, tasks, storedPlan, onSaved,
                 <div className="text-lg font-bold text-ink-700">{formatCurrency(summary.future)}</div>
               </div>
             </div>
-            <button type="button" className="btn-ghost min-h-[44px]" onClick={openEdit}>
-              ✎ עריכת התוכנית
-            </button>
+            <div className="flex flex-wrap gap-2">
+              {payButton}
+              <button
+                type="button"
+                className="btn-ghost min-h-[44px]"
+                onClick={() => {
+                  setPayMonth(null);
+                  openEdit();
+                }}
+              >
+                ✎ עריכת התוכנית
+              </button>
+            </div>
           </div>
         )}
+        {payForm}
         <p className="text-sm text-ink-500">
           {monthLabel(plan.start)} עד {monthLabel(addMonths(plan.start, plan.months - 1))}. כל חודש שמגיע נוסף
           לבד כחיוב. לחיצה על חודש שלא שולם — לרישום התשלום שלו; ✎ — לשינוי הסכום של אותו חודש.
@@ -469,7 +580,10 @@ export default function PercentPlanCard({ patientId, tasks, storedPlan, onSaved,
                   <button
                     type="button"
                     className="w-full min-h-[44px] rounded-xl border border-line p-2 flex flex-col items-start gap-1 text-right hover:bg-surface-subtle"
-                    onClick={() => onPay?.(m.ym)}
+                    onClick={() => {
+                      setFormMode(null);
+                      setPayMonth(m.ym);
+                    }}
                   >
                     {content}
                   </button>
@@ -489,6 +603,7 @@ export default function PercentPlanCard({ patientId, tasks, storedPlan, onSaved,
             );
           })}
         </ul>
+        {history}
       </div>
     </Collapsible>
   );

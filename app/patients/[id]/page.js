@@ -19,7 +19,6 @@ import PatientTasksList, {
   remainingAmount,
 } from "@/components/PatientTasksList";
 import Collapsible from "@/components/Collapsible";
-import MonthlyPercentPayment from "@/components/MonthlyPercentPayment";
 import PercentPlanCard from "@/components/PercentPlanCard";
 import { ensurePlanRows } from "@/lib/percentPlan";
 import { useUI } from "@/components/UIProvider";
@@ -115,17 +114,9 @@ export default function PatientCardPage() {
   const [chargeAmount, setChargeAmount] = useState("");
   const [savingCharge, setSavingCharge] = useState(false);
   const [chargeError, setChargeError] = useState("");
-  // Optional percent helper — e.g. 12% of an insurance payment she received.
-  const [chargeByPercent, setChargeByPercent] = useState(false);
-  const [chargeBase, setChargeBase] = useState("");
-  const [chargePercent, setChargePercent] = useState("12");
 
   // Travel / expenses form (components/PatientExpenses.js).
   const [expenseOpen, setExpenseOpen] = useState(false);
-  // The monthly 12% payment form (components/MonthlyPercentPayment.js).
-  const [percentPayOpen, setPercentPayOpen] = useState(false);
-  // Month to open the 12% form on (clicked in the 12% plan card), or "".
-  const [percentPayMonth, setPercentPayMonth] = useState("");
 
   // Row pending deletion (drives the confirmation dialog).
   const [taskToDelete, setTaskToDelete] = useState(null);
@@ -551,14 +542,10 @@ export default function PatientCardPage() {
   function openChargeForm() {
     setPaymentFormOpen(false);
     setExpenseOpen(false);
-    setPercentPayOpen(false);
     setChargeDate(todayLocal());
     setChargeLabel("");
     setChargeAmount("");
     setChargeError("");
-    setChargeByPercent(false);
-    setChargeBase("");
-    setChargePercent("12");
     setChargeFormOpen(true);
   }
 
@@ -569,15 +556,9 @@ export default function PatientCardPage() {
 
   // Saved as a regular task so it joins the open balance, the payment
   // allocation and the payments sheet exactly like any other charge.
-  const percentAmount = useMemo(() => {
-    const base = Number(chargeBase) || 0;
-    const pct = Number(chargePercent) || 0;
-    return Math.round(base * pct) / 100;
-  }, [chargeBase, chargePercent]);
-
   async function saveCharge(e) {
     e.preventDefault();
-    const amount = chargeByPercent ? percentAmount : Number(chargeAmount);
+    const amount = Number(chargeAmount);
     if (!chargeLabel.trim()) {
       setChargeError("יש לכתוב עבור מה החיוב.");
       return;
@@ -651,7 +632,6 @@ export default function PatientCardPage() {
   function openPaymentForm() {
     setChargeFormOpen(false);
     setExpenseOpen(false);
-    setPercentPayOpen(false);
     setPaymentDate(todayLocal());
     setPaymentFormOpen(true);
   }
@@ -659,16 +639,7 @@ export default function PatientCardPage() {
   function openExpenseForm() {
     setChargeFormOpen(false);
     setPaymentFormOpen(false);
-    setPercentPayOpen(false);
     setExpenseOpen(true);
-  }
-
-  function openPercentPayForm(month = "") {
-    setPercentPayMonth(typeof month === "string" ? month : "");
-    setChargeFormOpen(false);
-    setPaymentFormOpen(false);
-    setExpenseOpen(false);
-    setPercentPayOpen(true);
   }
 
   function closePaymentForm() {
@@ -988,7 +959,7 @@ export default function PatientCardPage() {
         </div>
       </section>
 
-      <section className="grid grid-cols-2 md:grid-cols-5 gap-3">
+      <section className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Link href={`/tasks?new=1&patient=${patient.id}`} className="action-btn">
           + פגישה / משימה
         </Link>
@@ -1015,16 +986,6 @@ export default function PatientCardPage() {
         >
           ✓ קיבלתי תשלום
         </button>
-        <button
-          type="button"
-          className={
-            "action-btn action-btn-pay col-span-2 md:col-span-1" +
-            (percentPayOpen ? " action-btn-active" : "")
-          }
-          onClick={() => openPercentPayForm()}
-        >
-          ✓ קיבלתי 12%
-        </button>
       </section>
 
       {chargeFormOpen && (
@@ -1045,23 +1006,21 @@ export default function PatientCardPage() {
                   autoFocus
                 />
               </div>
-              {!chargeByPercent && (
-                <div>
-                  <label className="label" htmlFor="charge-amount">
-                    סכום (₪)
-                  </label>
-                  <input
-                    id="charge-amount"
-                    type="number"
-                    inputMode="decimal"
-                    step="0.01"
-                    min="0"
-                    className="input"
-                    value={chargeAmount}
-                    onChange={(e) => setChargeAmount(e.target.value)}
-                  />
-                </div>
-              )}
+              <div>
+                <label className="label" htmlFor="charge-amount">
+                  סכום (₪)
+                </label>
+                <input
+                  id="charge-amount"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  className="input"
+                  value={chargeAmount}
+                  onChange={(e) => setChargeAmount(e.target.value)}
+                />
+              </div>
               <div>
                 <label className="label" htmlFor="charge-date">
                   תאריך
@@ -1077,55 +1036,6 @@ export default function PatientCardPage() {
                 />
               </div>
             </div>
-            <label className="flex items-center gap-2 text-base text-ink-900 cursor-pointer w-fit min-h-[44px]">
-              <input
-                type="checkbox"
-                className="w-5 h-5 accent-accent-600"
-                checked={chargeByPercent}
-                onChange={(e) => {
-                  setChargeByPercent(e.target.checked);
-                  if (e.target.checked && !chargeLabel.trim()) setChargeLabel("12% מתשלום ביטוח");
-                }}
-              />
-              לחשב לפי אחוז (למשל 12% מביטוח)
-            </label>
-            {chargeByPercent && (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 items-end">
-                <div>
-                  <label className="label" htmlFor="charge-base">
-                    הסכום שהתקבל (₪)
-                  </label>
-                  <input
-                    id="charge-base"
-                    type="number"
-                    inputMode="decimal"
-                    step="0.01"
-                    min="0"
-                    className="input"
-                    value={chargeBase}
-                    onChange={(e) => setChargeBase(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label className="label" htmlFor="charge-percent">
-                    אחוז (%)
-                  </label>
-                  <input
-                    id="charge-percent"
-                    type="number"
-                    inputMode="decimal"
-                    step="0.01"
-                    min="0"
-                    className="input"
-                    value={chargePercent}
-                    onChange={(e) => setChargePercent(e.target.value)}
-                  />
-                </div>
-                <div className="col-span-2 text-base pb-2">
-                  חיוב: <span className="font-bold text-accent-700">{formatCurrency(percentAmount)}</span>
-                </div>
-              </div>
-            )}
             {chargeError && <p className="text-red-700 text-sm">{chargeError}</p>}
             <div className="flex gap-3">
               <button type="submit" className="btn-primary min-h-[44px] px-8" disabled={savingCharge}>
@@ -1150,19 +1060,6 @@ export default function PatientCardPage() {
           tasks={tasks}
           onSaved={loadAll}
           onClose={() => setExpenseOpen(false)}
-        />
-      )}
-
-      {percentPayOpen && (
-        <MonthlyPercentPayment
-          key={percentPayMonth || "default"}
-          initialMonth={percentPayMonth || undefined}
-          storedPlan={patient.percent_plan}
-          patientId={id}
-          tasks={tasks}
-          methods={PAYMENT_METHODS}
-          onSaved={loadAll}
-          onClose={() => setPercentPayOpen(false)}
         />
       )}
 
@@ -1284,8 +1181,8 @@ export default function PatientCardPage() {
           {paymentAllocation.leftover > 0.009 && (
             <p className="text-sm text-amber-700">
               {formatCurrency(paymentAllocation.leftover)} יותר מהחוב הפתוח, והסכום הזה לא יירשם.
-              אם התשלום כולל חיוב שעוד לא נרשם (למשל התשלום החודשי) — קודם &quot;+ הוספת חיוב&quot;,
-              ורק אחר כך רישום התשלום.
+              אם התשלום כולל חיוב שעוד לא נרשם — קודם &quot;+ חיוב&quot;, ורק אחר כך רישום התשלום.
+              תשלום 12% נרשם בכרטיס &quot;תוכנית 12%&quot;.
             </p>
           )}
 
@@ -1317,10 +1214,9 @@ export default function PatientCardPage() {
         storedPlan={patient.percent_plan}
         tasks={tasks}
         onSaved={loadAll}
-        onPay={(ym) => {
-          openPercentPayForm(ym);
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        }}
+        payments={payments}
+        methods={PAYMENT_METHODS}
+        onPrintReceipt={printPaymentReceipt}
       />
 
       <section className="card overflow-hidden">
@@ -1357,7 +1253,7 @@ export default function PatientCardPage() {
 
       <Collapsible title="תשלומים שהתקבלו" count={payments.length}>
         <p className="px-4 pt-3 pb-2 text-sm text-ink-500">
-          כאן מופיעים רק תשלומים שנרשמו בכפתור &quot;קיבלתי תשלום&quot;. שורות שסומנו ב-V
+          כאן מופיעים רק תשלומים שנרשמו בכפתור &quot;קיבלתי תשלום&quot; או בתוכנית 12%. שורות שסומנו ב-V
           כשולמו (או שיובאו כשולמו) מופיעות ברשימה &quot;שולם&quot; שלמעלה.
         </p>
         <div className="divide-y divide-line">

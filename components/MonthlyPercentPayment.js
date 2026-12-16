@@ -206,7 +206,7 @@ export default function MonthlyPercentPayment({ patientId, tasks, storedPlan, me
   }
 
   return (
-    <section className="card p-5 border-emerald-200">
+    <section className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
       <h2 className="text-xl font-bold text-ink-900">קיבלתי תשלום 12%</h2>
       <p className="text-sm text-ink-500 mt-1">
         התשלום נכנס לרשימת &quot;תשלומים שהתקבלו&quot; ולדף התשלומים — בלי לגעת בחובות של הפגישות.
